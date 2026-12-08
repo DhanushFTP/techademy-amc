@@ -57,10 +57,6 @@
         <type>CustomApplication</type>
     </appMenuItems>
     <appMenuItems>
-        <name>CPQIntegrationUserApp</name>
-        <type>ConnectedApp</type>
-    </appMenuItems>
-    <appMenuItems>
         <name>standard__SalesforceCMS</name>
         <type>CustomApplication</type>
     </appMenuItems>
@@ -281,11 +277,19 @@
         <type>ConnectedApp</type>
     </appMenuItems>
     <appMenuItems>
+        <name>standard__ScaleTestApp</name>
+        <type>CustomApplication</type>
+    </appMenuItems>
+    <appMenuItems>
         <name>MCUBE_20</name>
         <type>CustomApplication</type>
     </appMenuItems>
     <appMenuItems>
         <name>MCube_API_Auth</name>
+        <type>ExternalClientApplication</type>
+    </appMenuItems>
+    <appMenuItems>
+        <name>GSheet_SF_Integration</name>
         <type>ExternalClientApplication</type>
     </appMenuItems>
 </AppMenu>

@@ -108,4 +108,28 @@
         <shortDescription>Shown when a lead location is set and not approved to change</shortDescription>
         <value>The location is already set for this Lead. To change it, check with the Salesforce admin.</value>
     </labels>
+    <labels>
+        <fullName>Lead_Notify_CC_Emails</fullName>
+        <categories>Lead Notification</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Lead Notify CC Emails (comma separated)</shortDescription>
+        <value>rana@techademy.com</value>
+    </labels>
+    <labels>
+        <fullName>Lead_Notify_Owner_User_Id</fullName>
+        <categories>Lead Notification</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Lead Notify Owner User Id</shortDescription>
+        <value>005e2000009FUNBAA4</value>
+    </labels>
+    <labels>
+        <fullName>Lead_Notify_Sender_Address</fullName>
+        <categories>Lead Notification</categories>
+        <language>en_US</language>
+        <protected>false</protected>
+        <shortDescription>Lead Notify Org-Wide Sender Address</shortDescription>
+        <value>meenakshi.sasish@techademy.com</value>
+    </labels>
 </CustomLabels>

@@ -158,6 +158,9 @@ public class OpportunityAlertEmailHandler {
         List<String> closedDealEmails = parseEmails(System.Label.Opportunity_Alert_Closed_Deal_Emails);
         // Base URL of the current org, so deal links open in the same org (sandbox or production)
         String orgUrl = URL.getOrgDomainUrl().toExternalForm();
+        // Trigger records do not include parent relationship fields, so load the names displayed
+        // in the email body once for the entire batch.
+        Map<Id, Opportunity> opportunityDetails = loadOpportunityDetails(newOpps);
 
         for (Opportunity opp : newOpps) {
             // Null for an inserted deal
@@ -213,7 +216,13 @@ public class OpportunityAlertEmailHandler {
             email.setToAddresses(new List<String>(recipients));
             email.setSubject(buildSubject(opp, movedToWon, movedToLost));
             // An inserted deal has no old values, so the deal itself is shown as both old and new
-            email.setHtmlBody(buildHtmlBody(opp, oldOpp == null ? opp : oldOpp, reasons, orgUrl));
+            email.setHtmlBody(buildHtmlBody(
+                opp,
+                oldOpp == null ? opp : oldOpp,
+                opportunityDetails.get(opp.Id),
+                reasons,
+                orgUrl
+            ));
             // Activity is logged manually (logEmailActivities) since recipients are plain addresses
             email.setSaveAsActivity(false);
             emails.add(new AlertEmail(opp.Id, email));
@@ -442,11 +451,14 @@ public class OpportunityAlertEmailHandler {
      * @param opp     Inserted or updated Opportunity
      * @param oldOpp  Opportunity before the update, used to show old -> new values (the deal
      *                itself for an inserted deal)
+     * @param details Opportunity queried with its Account and Owner relationships
      * @param reasons Alert reasons that matched for this deal
      * @param orgUrl  Current org base URL used for the deal link
      * @return HTML email body
      */
-    private static String buildHtmlBody(Opportunity opp, Opportunity oldOpp, List<String> reasons, String orgUrl) {
+    private static String buildHtmlBody(
+        Opportunity opp, Opportunity oldOpp, Opportunity details, List<String> reasons, String orgUrl
+    ) {
         String reasonList = '';
         for (String r : reasons) {
             reasonList += '<li>' + r.escapeHtml4() + '</li>';
@@ -459,6 +471,8 @@ public class OpportunityAlertEmailHandler {
             '<ul>' + reasonList + '</ul>' +
             '<table cellpadding="6" cellspacing="0" border="1" style="border-collapse:collapse;border-color:#ddd;">' +
             row('Deal Name', opp.Name) +
+            row('Account Name', relationshipName(opp, details, 'Account')) +
+            row('Owner Name', relationshipName(opp, details, 'Owner')) +
             row('Stage', changeText(oldOpp.StageName, opp.StageName)) +
             row('Amount', changeText(formatAmount(oldOpp.Amount), formatAmount(opp.Amount))) +
             row('Close Date', opp.CloseDate == null ? '' : opp.CloseDate.format()) +
@@ -467,6 +481,35 @@ public class OpportunityAlertEmailHandler {
             '<p><a href="' + orgUrl + '/lightning/r/Opportunity/' + opp.Id + '/view">Click here to view the deal</a></p>' +
             '<p>Regards,<br/>Salesforce Notification</p>' +
             '</div>';
+    }
+
+    /**
+     * @description Loads the Account and Owner names required by the email template for an
+     *              Opportunity batch. Parent relationship fields are unavailable in Trigger.new.
+     */
+    private static Map<Id, Opportunity> loadOpportunityDetails(List<Opportunity> opps) {
+        Set<Id> opportunityIds = new Set<Id>();
+        for (Opportunity opp : opps) {
+            if (opp.Id != null) opportunityIds.add(opp.Id);
+        }
+        if (opportunityIds.isEmpty()) return new Map<Id, Opportunity>();
+
+        return new Map<Id, Opportunity>([
+            SELECT Id, Account.Name, Owner.Name
+            FROM Opportunity
+            WHERE Id IN :opportunityIds
+        ]);
+    }
+
+    /**
+     * @description Returns an Account or Owner name from the queried opportunity, with a
+     *              relationship-value fallback to support in-memory callers and tests.
+     */
+    private static String relationshipName(Opportunity opp, Opportunity details, String relationshipField) {
+        SObject relationship = details == null ? null : details.getSObject(relationshipField);
+        if (relationship == null) relationship = opp.getSObject(relationshipField);
+        Object name = relationship == null ? null : relationship.get('Name');
+        return name == null ? '' : String.valueOf(name);
     }
 
     /**

@@ -6,7 +6,7 @@
     <columns>CAMPAIGN.END_DATE</columns>
     <columns>CAMPAIGN.CAMPAIGN_TYPE</columns>
     <columns>CAMPAIGN.STATUS</columns>
-    <filterScope>Mine</filterScope>
+    <filterScope>Everything</filterScope>
     <filters>
         <field>CAMPAIGN.ACTIVE</field>
         <operation>equals</operation>

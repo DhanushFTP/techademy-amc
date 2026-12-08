@@ -130,6 +130,26 @@ private class OpportunityAlertEmailHandlerTest {
     }
 
     @isTest
+    static void emailBodyIncludesAccountAndOwnerNames() {
+        Id oppId = fakeOppId();
+        Opportunity newOpp = opp(oppId, 'Needs Analysis', 3000000);
+        newOpp.putSObject('Account', new Account(Name = 'Alert Test Account'));
+        User currentUser = [SELECT Id, Name FROM User WHERE Id = :UserInfo.getUserId()];
+        newOpp.putSObject('Owner', currentUser);
+
+        List<OpportunityAlertEmailHandler.AlertEmail> emails = build(
+            opp(oppId, 'Needs Analysis', 2000000), newOpp
+        );
+
+        System.assertEquals(1, emails.size(), 'One high-value email expected');
+        String body = emails[0].message.getHtmlBody();
+        System.assert(body.contains('Account Name'), 'Account Name row should be in the email body');
+        System.assert(body.contains('Alert Test Account'), 'Account name should be in the email body');
+        System.assert(body.contains('Owner Name'), 'Owner Name row should be in the email body');
+        System.assert(body.contains(currentUser.Name), 'Owner name should be in the email body');
+    }
+
+    @isTest
     static void highValueStageChangeSendsNothing() {
         Id oppId = fakeOppId();
 
