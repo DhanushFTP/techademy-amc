@@ -1,0 +1,200 @@
+<template>
+    <div class="shell">
+        <header class="app-header">
+            Sales Workspace<span class="crumb-sep" aria-hidden="true">/</span>Call Activity
+        </header>
+
+        <main class="content">
+            <div class="intro">
+                <h1>Call Activity</h1>
+                <p>Check the current or latest call and review call history.</p>
+            </div>
+
+            <!-- Recent Call Status -->
+            <section class="card" aria-labelledby="recent-title">
+                <div class="bar">
+                    <h2 id="recent-title">Recent Call Status</h2>
+                    <button
+                        type="button"
+                        class="primary"
+                        disabled={isRecentLoading}
+                        onclick={handleCheckLatestCall}>
+                        {checkButtonLabel}
+                    </button>
+                </div>
+
+                <div class="result" aria-live="polite">
+                    <template lwc:if={isRecentLoading}>
+                        <p>Checking the latest call…</p>
+                    </template>
+                    <template lwc:elseif={recentError}>
+                        <strong>Unable to check the latest call</strong>
+                        <p>{recentError}</p>
+                    </template>
+                    <template lwc:elseif={recentCall}>
+                        <span class={recentCall.badgeClass}>{recentCall.callStatus}</span>
+                        <dl class="lead-grid">
+                            <div>
+                                <dt>Lead Name</dt>
+                                <dd>
+                                    <button
+                                        type="button"
+                                        class="link"
+                                        data-key={recentCall.key}
+                                        onclick={handleLeadClick}>
+                                        {recentCall.leadName}
+                                    </button>
+                                </dd>
+                            </div>
+                            <div>
+                                <dt>Mobile Number</dt>
+                                <dd>{recentCall.leadMobile}</dd>
+                            </div>
+                            <div>
+                                <dt>Lead Stage</dt>
+                                <dd>{recentCall.leadStatus}</dd>
+                            </div>
+                        </dl>
+                    </template>
+                    <template lwc:elseif={recentChecked}>
+                        <strong>No recent calls</strong>
+                        <p>No ongoing or recent call was found.</p>
+                    </template>
+                    <template lwc:else>
+                        <p>Select <strong>Check Latest Call</strong> to see the ongoing or most recent call.</p>
+                    </template>
+                </div>
+            </section>
+
+            <!-- Call Details Summary -->
+            <section class="card" aria-labelledby="history-title">
+                <h2 id="history-title">Call Details Summary</h2>
+                <p>{refreshedLabel}</p>
+
+                <div class="filters">
+                    <label>
+                        Period
+                        <select onchange={handlePeriodChange} disabled={isHistoryLoading}>
+                            <template for:each={periodOptions} for:item="option">
+                                <option key={option.value} value={option.value} selected={option.selected}>
+                                    {option.label}
+                                </option>
+                            </template>
+                        </select>
+                    </label>
+                    <label>
+                        Sort by
+                        <select onchange={handleSortChange} disabled={isHistoryLoading}>
+                            <template for:each={sortOptions} for:item="option">
+                                <option key={option.value} value={option.value} selected={option.selected}>
+                                    {option.label}
+                                </option>
+                            </template>
+                        </select>
+                    </label>
+                    <button
+                        type="button"
+                        class="sort-direction"
+                        aria-label={directionLabel}
+                        title={directionLabel}
+                        disabled={isHistoryLoading}
+                        onclick={handleDirectionToggle}>
+                        {directionIcon}
+                    </button>
+                </div>
+
+                <ul class={callsClass} aria-label="Call history" aria-busy={ariaBusy}>
+                    <template lwc:if={historyError}>
+                        <li class="call error">{historyError}</li>
+                    </template>
+                    <template lwc:elseif={hasCalls}>
+                        <template for:each={calls} for:item="call">
+                            <li key={call.key} class="call">
+                                <div class="line">
+                                    <button
+                                        type="button"
+                                        class="link"
+                                        data-key={call.key}
+                                        onclick={handleLeadClick}>
+                                        {call.leadName}
+                                    </button>
+                                    <span class={call.badgeClass}>{call.callStatus}</span>
+                                </div>
+                                <p>{call.callType}</p>
+                                <dl class="timestamps">
+                                    <div>
+                                        <dt>Date &amp; Time</dt>
+                                        <dd>{call.dateTimeLabel}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Start Date &amp; Time</dt>
+                                        <dd>{call.startDateTimeLabel}</dd>
+                                    </div>
+                                </dl>
+                            </li>
+                        </template>
+                    </template>
+                    <template lwc:elseif={isHistoryLoading}>
+                        <li class="call">Loading calls…</li>
+                    </template>
+                    <template lwc:else>
+                        <li class="call">No calls in this period.</li>
+                    </template>
+                </ul>
+
+                <div class="pager">
+                    <button type="button" disabled={isPreviousDisabled} onclick={handlePrevious}>Previous</button>
+                    <span aria-live="polite">{recordCountLabel}</span>
+                    <button type="button" disabled={isNextDisabled} onclick={handleNext}>Next</button>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Call details modal -->
+    <template lwc:if={selectedCall}>
+        <div class="backdrop">
+            <section
+                class="dialog"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="detail-title"
+                onkeydown={handleDialogKeydown}>
+                <div class="dialog-heading">
+                    <h2 id="detail-title">Call details</h2>
+                    <button type="button" data-id="close" onclick={closeDetails}>Close</button>
+                </div>
+                <dl class="lead-grid">
+                    <div>
+                        <dt>Lead Name</dt>
+                        <dd>{selectedCall.leadName}</dd>
+                    </div>
+                    <div>
+                        <dt>Mobile Number</dt>
+                        <dd>{selectedCall.leadMobile}</dd>
+                    </div>
+                    <div>
+                        <dt>Lead Stage</dt>
+                        <dd>{selectedCall.leadStatus}</dd>
+                    </div>
+                    <div>
+                        <dt>Call Type</dt>
+                        <dd>{selectedCall.callType}</dd>
+                    </div>
+                    <div>
+                        <dt>Call Status</dt>
+                        <dd><span class={selectedCall.badgeClass}>{selectedCall.callStatus}</span></dd>
+                    </div>
+                    <div>
+                        <dt>Date &amp; Time</dt>
+                        <dd>{selectedCall.dateTimeLabel}</dd>
+                    </div>
+                    <div>
+                        <dt>Start Date &amp; Time</dt>
+                        <dd>{selectedCall.startDateTimeLabel}</dd>
+                    </div>
+                </dl>
+            </section>
+        </div>
+    </template>
+</template>

@@ -757,4 +757,136 @@ private class mcubeCallActivityControllerTest {
         System.assertEquals('Inbound MCube Call', t.Subject,
             'A value that names no DTO field is stored as a static literal');*/
     }
+
+    // ── Call Details owner from agentNumber ──────────────────────────────
+    // Real org users are visible to tests, so agent numbers use a 555 prefix
+    // that no real agent has.
+
+    /**
+     * Creates an agent user. System Administrator is used because it has read
+     * access on Call_Details__c (an owner must be able to read the record).
+     * The insert runs in System.runAs to avoid MIXED_DML_OPERATION.
+     */
+    private static User makeAgent(String lastName, String mobile, String phone, Boolean active) {
+        Profile p = [SELECT Id FROM Profile WHERE Name = 'System Administrator' LIMIT 1];
+        String uniq = 'mcca' + String.valueOf(Math.abs(Crypto.getRandomInteger()));
+        User u = new User(
+            FirstName         = 'MCube',
+            LastName          = lastName,
+            Email             = uniq + '@example.com',
+            Username          = uniq + '@example.com.mccatest',
+            Alias             = 'mccaagt',
+            MobilePhone       = mobile,
+            Phone             = phone,
+            IsActive          = active,
+            TimeZoneSidKey    = 'Asia/Kolkata',
+            LocaleSidKey      = 'en_IN',
+            EmailEncodingKey  = 'UTF-8',
+            LanguageLocaleKey = 'en_US',
+            ProfileId         = p.Id
+        );
+        System.runAs(new User(Id = UserInfo.getUserId())) {
+            insert u;
+        }
+        return u;
+    }
+
+    private static McubeConfigDTO agentCall(String callId, String callStatus, String agentNumber) {
+        McubeConfigDTO d = dto(callId, callStatus, '002', theAccount().Id);
+        d.agentNumber = agentNumber;
+        return d;
+    }
+
+    private static Id ownerOf(String callId) {
+        return [SELECT OwnerId FROM Call_Details__c WHERE Call_Id__c = :callId].OwnerId;
+    }
+
+    @isTest
+    static void testOwnerSetFromAgentMobile() {
+        User agent = makeAgent('Mobile Agent', '+91 55500 00001', null, true);
+
+        Test.startTest();
+        mcubeCallActivityController.CallActivityResponse r =
+            mcubeCallActivityController.process(agentCall('O1', 'connecting', '5550000001'));
+        Test.stopTest();
+
+        System.assertEquals(agent.Id, ownerOf('O1'), 'Owner is the user whose MobilePhone matches the agent number');
+        System.assert(r.callDetailsResult.contains('Owner set to'), r.callDetailsResult);
+    }
+
+    @isTest
+    static void testOwnerMatchedOnPhoneWhenNoMobileMatch() {
+        User agent = makeAgent('Phone Agent', null, '05550000002', true);
+
+        Test.startTest();
+        mcubeCallActivityController.process(agentCall('O2', 'connecting', '+915550000002'));
+        Test.stopTest();
+
+        System.assertEquals(agent.Id, ownerOf('O2'),
+            'Phone is used when no MobilePhone matches; prefixes are ignored');
+    }
+
+    @isTest
+    static void testMobileMatchPreferredOverPhone() {
+        User mobileAgent = makeAgent('Mobile Agent', '5550000003', null, true);
+        makeAgent('Desk Agent', null, '5550000003', true);
+
+        Test.startTest();
+        mcubeCallActivityController.process(agentCall('O3', 'connecting', '5550000003'));
+        Test.stopTest();
+
+        System.assertEquals(mobileAgent.Id, ownerOf('O3'), 'A MobilePhone match wins over a Phone match');
+    }
+
+    @isTest
+    static void testOwnerUnchangedWhenNoActiveUserMatches() {
+        makeAgent('Inactive Agent', '5550000004', null, false);
+
+        Test.startTest();
+        mcubeCallActivityController.CallActivityResponse r =
+            mcubeCallActivityController.process(agentCall('O4', 'connecting', '5550000004'));
+        Test.stopTest();
+
+        System.assertEquals(UserInfo.getUserId(), ownerOf('O4'), 'Inactive users are never made owner');
+        System.assert(r.callDetailsResult.contains('no active user'), r.callDetailsResult);
+    }
+
+    @isTest
+    static void testOwnerUnchangedWhenAgentNumberAmbiguous() {
+        makeAgent('Agent One', '5550000005', null, true);
+        makeAgent('Agent Two', '+91 5550000005', null, true);
+
+        Test.startTest();
+        mcubeCallActivityController.CallActivityResponse r =
+            mcubeCallActivityController.process(agentCall('O5', 'connecting', '5550000005'));
+        Test.stopTest();
+
+        System.assertEquals(UserInfo.getUserId(), ownerOf('O5'), 'No owner is guessed when two users share the number');
+        System.assert(r.callDetailsResult.contains('matches 2 active users'), r.callDetailsResult);
+    }
+
+    @isTest
+    static void testHangupWithoutAgentKeepsOwner() {
+        User agent = makeAgent('Mobile Agent', '5550000006', null, true);
+
+        Test.startTest();
+        mcubeCallActivityController.process(agentCall('O6', 'connecting', '5550000006'));
+        mcubeCallActivityController.CallActivityResponse r =
+            mcubeCallActivityController.process(agentCall('O6', 'Completed', null));
+        Test.stopTest();
+
+        System.assertEquals(agent.Id, ownerOf('O6'), 'A later event with no agent number keeps the owner');
+        System.assert(!r.callDetailsResult.contains('Owner'), 'No owner note without an agent number');
+    }
+
+    @isTest
+    static void testShortAgentNumberIgnored() {
+        Test.startTest();
+        mcubeCallActivityController.CallActivityResponse r =
+            mcubeCallActivityController.process(agentCall('O7', 'connecting', '1005'));
+        Test.stopTest();
+
+        System.assertEquals(UserInfo.getUserId(), ownerOf('O7'), 'A short agent number cannot match a user');
+        System.assert(r.callDetailsResult.contains('fewer than 10 digits'), r.callDetailsResult);
+    }
 }

@@ -26,6 +26,10 @@
                 <behavior>Edit</behavior>
                 <field>CTI_User__c</field>
             </layoutItems>
+            <layoutItems>
+                <behavior>Edit</behavior>
+                <field>Active_MCube_Call_Details_ID__c</field>
+            </layoutItems>
         </layoutColumns>
         <layoutColumns>
             <layoutItems>

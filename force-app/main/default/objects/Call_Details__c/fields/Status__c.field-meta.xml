@@ -40,6 +40,11 @@
                 <default>false</default>
                 <label>No Answer</label>
             </value>
+            <value>
+                <fullName>In Progress</fullName>
+                <default>false</default>
+                <label>In Progress</label>
+            </value>
         </valueSetDefinition>
     </valueSet>
 </CustomField>

@@ -269,6 +269,10 @@
         <type>CustomApplication</type>
     </appMenuItems>
     <appMenuItems>
+        <name>standard__AIWorkbench</name>
+        <type>CustomApplication</type>
+    </appMenuItems>
+    <appMenuItems>
         <name>Pardot_to_SF_Integration_Secure_Connected_App</name>
         <type>ConnectedApp</type>
     </appMenuItems>
@@ -290,6 +294,10 @@
     </appMenuItems>
     <appMenuItems>
         <name>GSheet_SF_Integration</name>
+        <type>ExternalClientApplication</type>
+    </appMenuItems>
+    <appMenuItems>
+        <name>dupcheck__dc3ToolingApi</name>
         <type>ExternalClientApplication</type>
     </appMenuItems>
 </AppMenu>
