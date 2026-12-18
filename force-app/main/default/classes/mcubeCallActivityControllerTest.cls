@@ -121,7 +121,7 @@ private class mcubeCallActivityControllerTest {
 
         // Lead refid → Lead config (enabled) → activity created on the connect event.
         System.assertEquals('LOGGED_WITH_ACTIVITY', r1.status);
-        System.assertEquals('LOGGED', r2.status, '2nd event must not create another activity');
+        System.assertEquals('LOGGED_WITH_ACTIVITY', r2.status, '2nd event updates the same activity');
 
         List<Call_Details__c> cds = [
             SELECT Call_Type__c, Status__c, Start_Time__c, End_Time__c, Duration__c, Lead__c
@@ -149,12 +149,13 @@ private class mcubeCallActivityControllerTest {
 
         System.assertEquals('LOGGED_WITH_ACTIVITY', r1.status);
         System.assertNotEquals(null, r1.activityId);
-        System.assertEquals('LOGGED', r2.status, '2nd event must not create another activity');
+        System.assertEquals('LOGGED_WITH_ACTIVITY', r2.status, '2nd event updates the same activity');
 
         List<Task> tasks = [SELECT Id, Subject, WhoId FROM Task];
         System.assertEquals(1, tasks.size(), 'activity created once per call');
         System.assertEquals(ld.Id, tasks[0].WhoId, 'WhoId ← relatedTo');
-        System.assertEquals('connecting', tasks[0].Subject, 'Subject ← callStatus data');
+        System.assertEquals(r1.activityId, r2.activityId, 'same activity on both events');
+        System.assertEquals('Completed', tasks[0].Subject, 'Subject updated from the 2nd event');
 
         Call_Details__c cd = [
             SELECT Call_Activity_Record_Id__c, Call_Activity_Object__c
@@ -888,5 +889,59 @@ private class mcubeCallActivityControllerTest {
 
         System.assertEquals(UserInfo.getUserId(), ownerOf('O7'), 'A short agent number cannot match a user');
         System.assert(r.callDetailsResult.contains('fewer than 10 digits'), r.callDetailsResult);
+    }
+
+    @isTest
+    static void testHangupUpdatesSameTask() {
+        MCube_Configuration__c cfg = [SELECT Id FROM MCube_Configuration__c WHERE Source_Object__c = 'Lead' LIMIT 1];
+        cfg.Call_Activity_Mapping__c =
+            '{"enabled":true,"object":"Task","mappings":[' +
+            '{"field":"Subject","value":"MCube Call"},' +
+            '{"field":"Start_Time__c","value":"startTime"},' +
+            '{"field":"End_Time__c","value":"endTime"},' +
+            '{"field":"IsCallBack__c","value":"isCallback"},' +
+            '{"field":"AgentName__c","value":"agentName"},' +
+            '{"field":"Recording_URL__c","value":"recordUrl"},' +
+            '{"field":"MCube_Call_Status__c","value":"callStatus"}]}';
+        update cfg;
+
+        McubeConfigDTO conn = dto('U1', 'Connecting', '001', theLead().Id);
+        conn.startTime  = '2026-12-16 11:30:00';
+        conn.endTime    = '';
+        conn.isCallback = 'true';
+        conn.agentName  = 'Test Agent';
+
+        McubeConfigDTO hang = dto('U1', 'Completed', '001', theLead().Id);
+        hang.startTime  = '2026-12-16 11:30:00';
+        hang.endTime    = '2026-12-16 11:33:20';
+        hang.isCallback = '';
+        hang.agentName  = '';
+        hang.recordUrl  = 'https://example.com/rec.mp3';
+
+        Test.startTest();
+        mcubeCallActivityController.CallActivityResponse r1 = mcubeCallActivityController.process(conn);
+        System.assertEquals('LOGGED_WITH_ACTIVITY', r1.status, r1.message);
+        update new Task(Id = r1.activityId, Subject = 'Edited by user');
+        mcubeCallActivityController.CallActivityResponse r2 = mcubeCallActivityController.process(hang);
+        Test.stopTest();
+
+        System.assertEquals('LOGGED_WITH_ACTIVITY', r2.status, r2.message);
+        System.assert(r2.callActivityResult.contains('updated'), r2.callActivityResult);
+
+        List<Task> tasks = [
+            SELECT Id, Subject, Start_Time__c, End_Time__c, IsCallBack__c, AgentName__c,
+                   Recording_URL__c, MCube_Call_Status__c
+            FROM Task
+        ];
+        System.assertEquals(1, tasks.size(), 'one task per call');
+        Call_Details__c cd = [SELECT Start_Time__c, End_Time__c FROM Call_Details__c WHERE Call_Id__c = 'U1'];
+        System.assertNotEquals(null, tasks[0].End_Time__c, 'filled by hangup');
+        System.assertEquals(cd.Start_Time__c, tasks[0].Start_Time__c, 'same as Call Details');
+        System.assertEquals(cd.End_Time__c, tasks[0].End_Time__c, 'same as Call Details');
+        System.assertEquals('Completed', tasks[0].MCube_Call_Status__c);
+        System.assertEquals('https://example.com/rec.mp3', tasks[0].Recording_URL__c);
+        System.assertEquals('Test Agent', tasks[0].AgentName__c, 'blank value must not wipe earlier data');
+        System.assertEquals(true, tasks[0].IsCallBack__c, 'blank value must not wipe earlier data');
+        System.assertEquals('Edited by user', tasks[0].Subject, 'static value is only set on create');
     }
 }

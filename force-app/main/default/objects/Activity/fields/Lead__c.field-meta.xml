@@ -6,7 +6,7 @@
     <label>Lead</label>
     <referenceTo>Lead</referenceTo>
     <relationshipLabel>Call Activities</relationshipLabel>
-    <relationshipName>Call_Activities</relationshipName>
+    <relationshipName>Call_Activities_del</relationshipName>
     <required>false</required>
     <type>Lookup</type>
 </CustomField>

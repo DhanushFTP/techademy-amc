@@ -209,19 +209,20 @@ global without sharing class mcubeCallActivityController {
 */
             // ============================================================
             
-            if (
-                dto.callStatus != null &&
-                dto.callStatus.trim().equalsIgnoreCase('Connecting')
-            )
-            {
-                
-                // Find the Salesforce User and enqueue the asynchronous update.
-                updateActiveCallForUser(
-                    dto.agentNumber,
-                    cd.Call_Id__c
-                );
-                
-            }
+            // commented out on 17/12/2026--- Srivalli code: update User active MCube call ID
+//            if (
+//                dto.callStatus != null &&
+//                dto.callStatus.trim().equalsIgnoreCase('Connecting')
+//            )
+//            {
+//                
+//                // Find the Salesforce User and enqueue the asynchronous update.
+//                updateActiveCallForUser(
+//                    dto.agentNumber,
+//                    cd.Call_Id__c
+//                );
+//                
+//            }
             
             // ============================================================
             // NEW CHANGE END: Update User Active Call Details ID
@@ -253,12 +254,15 @@ global without sharing class mcubeCallActivityController {
             // stop at first failure
         }
         
-        // ── Stage 3 — Call Activity creation (once per call) ───────────────
+        // ── Stage 3 — Call Activity (created once per call, later events update it) ───────────────
         try {
             
             String activityId = null;
             
             String skipReason = null;
+            
+            //added @dhanush on 16/12/2026--- true when an existing activity was updated, false when a new one was created
+            Boolean activityUpdated = false;
             
             // Resolve the config for THIS call's related record based ONLY on the
             // recordId's object type (landing number is not used): a Lead refid → the
@@ -276,11 +280,6 @@ global without sharing class mcubeCallActivityController {
             else if (String.isBlank(cfg.Call_Activity_Mapping__c)) {
                 
                 skipReason = 'call activity capture is not configured for the "' + cfg.Source_Object__c + '" config.';
-                
-            }
-            else if (String.isNotBlank(cd.Call_Activity_Record_Id__c)) {
-                
-                skipReason = 'activity already created for this call.';
                 
             }
             else {
@@ -309,11 +308,42 @@ global without sharing class mcubeCallActivityController {
                 }
                 else {
                     
-                    SObject rec = createMappedRecord(obj, mapping, dto);
+                    //added @dhanush on 16/12/2026--- if this call already has an activity (connecting event),
+                    //the later event (disconnected) updates that same record instead of being skipped
+                    Id existingActivityId = String.isBlank(cd.Call_Activity_Record_Id__c)
+                        ? null : Id.valueOf(cd.Call_Activity_Record_Id__c);
                     
-                    if (rec == null) {
+                    Boolean objectChanged = existingActivityId != null
+                        && !obj.equalsIgnoreCase(cd.Call_Activity_Object__c);
+                    
+                    SObject rec = objectChanged ? null : createMappedRecord(obj, mapping, dto, existingActivityId);
+                    
+                    //added @dhanush on 16/12/2026--- activity owner (Assigned To) = the agent matched by agentNumber,
+                    //same user as the Call Details owner; not changed when no single active user matches
+                    if (rec != null && cd.isSet('OwnerId') && !rec.isSet('OwnerId')
+                        && rec.getSObjectType().getDescribe().fields.getMap().containsKey('ownerid')) {
+                        rec.put('OwnerId', cd.OwnerId);
+                    }
+                    
+                    //added @dhanush on 16/12/2026--- the mapping now points to a different object than the existing activity, so leave that activity as it is
+                    if (objectChanged) {
+                        
+                        skipReason = 'activity already created for this call on the "' + cd.Call_Activity_Object__c + '" object.';
+                        
+                    }
+                    else if (rec == null) {
                         
                         skipReason = 'no fields are mapped for the "' + obj + '" object.';
+                        
+                    }
+                    else if (existingActivityId != null) {
+                        
+                        //added @dhanush on 16/12/2026--- update the same activity with the later event's values (end time, status, recording...)
+                        update rec;
+                        
+                        activityId      = existingActivityId;
+                        
+                        activityUpdated = true;
                         
                     }
                     else {
@@ -340,9 +370,12 @@ global without sharing class mcubeCallActivityController {
                 
                 resp.status             = 'LOGGED_WITH_ACTIVITY';
                 
-                resp.message            = 'Call details upserted and activity created.';
+                //added @dhanush on 16/12/2026--- message says whether the activity was updated or created
+                resp.message            = 'Call details upserted and activity ' + (activityUpdated ? 'updated.' : 'created.');
                 
-                resp.callActivityResult = 'Call activity created successfully (' + activityId + ').';
+                //added @dhanush on 16/12/2026--- result and log say whether the activity was updated or created
+                resp.callActivityResult = 'Call activity ' + (activityUpdated ? 'updated' : 'created')
+                    + ' successfully (' + activityId + ').';
                 
                 resp.successSummary     = 'Call Details: SUCCESS | Call Activity: SUCCESS';
                 
@@ -395,77 +428,78 @@ global without sharing class mcubeCallActivityController {
 *
 * This method is called only for the Connecting event.
 ****************************************************************/
-    private static void updateActiveCallForUser(
-        String agentNumber,
-        String mcubeCallId
-    ) {
-        
-        try {
-            
-            // Validate required values.
-            if (String.isBlank(agentNumber) ||
-                String.isBlank(mcubeCallId)) {
-                    
-                    return;
-                    
-                }
-            
-            // Find active Salesforce User using MCube agent number.
-            List<User> matchingUsers = [
-                SELECT Id, Name, MobilePhone, Phone
-                FROM User
-                WHERE IsActive = true
-                AND (
-                    MobilePhone = :agentNumber
-                    OR Phone = :agentNumber
-                )
-                LIMIT 2
-            ];
-            
-            System.debug(
-                LoggingLevel.ERROR,
-                '[MCube] Matching Users Count: ' + matchingUsers.size()
-            );
-            
-            System.debug(
-                LoggingLevel.ERROR,
-                '[MCube] MCube Call ID: ' + mcubeCallId
-            );
-            
-            // Continue only when exactly one User is found.
-            if (matchingUsers.size() == 1) {
-                
-                // Update User asynchronously with MCube Call ID.
-                System.enqueueJob(
-                    new MCubeUserUpdateQueueable(
-                        matchingUsers[0].Id,
-                        mcubeCallId
-                    )
-                );
-                
-            }
-            else {
-                
-                System.debug(
-                    LoggingLevel.WARN,
-                    '[MCube] No unique User found for agent number: '
-                    + agentNumber
-                );
-                
-            }
-            
-        }
-        catch (Exception ex) {
-            
-            System.debug(
-                LoggingLevel.ERROR,
-                '[MCube] User update enqueue failed: '
-                + ex.getMessage()
-            );
-            
-        }
-        
-    }
+    // commented out on 17/12/2026--- Srivalli code: updateActiveCallForUser
+//    private static void updateActiveCallForUser(
+//        String agentNumber,
+//        String mcubeCallId
+//    ) {
+//        
+//        try {
+//            
+//            // Validate required values.
+//            if (String.isBlank(agentNumber) ||
+//                String.isBlank(mcubeCallId)) {
+//                    
+//                    return;
+//                    
+//                }
+//            
+//            // Find active Salesforce User using MCube agent number.
+//            List<User> matchingUsers = [
+//                SELECT Id, Name, MobilePhone, Phone
+//                FROM User
+//                WHERE IsActive = true
+//                AND (
+//                    MobilePhone = :agentNumber
+//                    OR Phone = :agentNumber
+//                )
+//                LIMIT 2
+//            ];
+//            
+//            System.debug(
+//                LoggingLevel.ERROR,
+//                '[MCube] Matching Users Count: ' + matchingUsers.size()
+//            );
+//            
+//            System.debug(
+//                LoggingLevel.ERROR,
+//                '[MCube] MCube Call ID: ' + mcubeCallId
+//            );
+//            
+//            // Continue only when exactly one User is found.
+//            if (matchingUsers.size() == 1) {
+//                
+//                // Update User asynchronously with MCube Call ID.
+//                System.enqueueJob(
+//                    new MCubeUserUpdateQueueable(
+//                        matchingUsers[0].Id,
+//                        mcubeCallId
+//                    )
+//                );
+//                
+//            }
+//            else {
+//                
+//                System.debug(
+//                    LoggingLevel.WARN,
+//                    '[MCube] No unique User found for agent number: '
+//                    + agentNumber
+//                );
+//                
+//            }
+//            
+//        }
+//        catch (Exception ex) {
+//            
+//            System.debug(
+//                LoggingLevel.ERROR,
+//                '[MCube] User update enqueue failed: '
+//                + ex.getMessage()
+//            );
+//            
+//        }
+//        
+//    }
     
     /****************************************************************
 * NEW METHOD END: updateActiveCallForUser
@@ -713,6 +747,7 @@ global without sharing class mcubeCallActivityController {
 *  Parameters  : String obj                  - target SObject API name
 *                Map<String,Object> mapping  - Call_Activity_Mapping JSON
 *                McubeConfigDTO dto           - incoming call data
+*                Id existingId               - activity to update, or null to create
 *  Return      : SObject - the new (un-inserted) record, or null when the
 *                mapping has no 'mappings' list
 *  @author     : Tharun
@@ -722,7 +757,8 @@ global without sharing class mcubeCallActivityController {
 *                incoming data, otherwise it is treated as a static literal;
 *                only createable fields on the target object are set.
 ****************************************************************/
-    private static SObject createMappedRecord(String obj, Map<String, Object> mapping, McubeConfigDTO dto) {
+    //added @dhanush on 16/12/2026--- existingId added: pass the activity Id to update it, or null to create a new one
+    private static SObject createMappedRecord(String obj, Map<String, Object> mapping, McubeConfigDTO dto, Id existingId) {
         
         Object rawMappings = mapping.get('mappings');
         
@@ -734,7 +770,8 @@ global without sharing class mcubeCallActivityController {
         
         Map<String, Object> dtoMap = (Map<String, Object>) JSON.deserializeUntyped(JSON.serialize(dto));
         
-        SObject rec = sot.newSObject();
+        //added @dhanush on 16/12/2026--- with an Id the record is prepared for update, without an Id for insert
+        SObject rec = existingId == null ? sot.newSObject() : sot.newSObject(existingId);
         
         for (Object mo : (List<Object>) rawMappings) {
             
@@ -747,15 +784,37 @@ global without sharing class mcubeCallActivityController {
             if (String.isBlank(fieldApi)) continue;
             
             // value that names a DTO field → the incoming data; otherwise static
-            Object resolved = (value instanceof String && dtoMap.containsKey((String) value))
-                ? dtoMap.get((String) value)
-                : value;
+            //added @dhanush on 16/12/2026--- true when the mapped value is a JSON key (example: endTime), false when it is a static value
+            Boolean fromCall = value instanceof String && dtoMap.containsKey((String) value);
+            
+            Object resolved = fromCall ? dtoMap.get((String) value) : value;
+            
+            //added @dhanush on 16/12/2026--- when updating, skip blank values so earlier data is not wiped,
+            //and skip static values so changes made by users are not overwritten
+            if (existingId != null && (!fromCall || resolved == null || resolved == '')) continue;
             
             Schema.SObjectField sf = objFields.get(fieldApi.toLowerCase());
             
-            if (sf != null && sf.getDescribe().isCreateable() && resolved != null) {
+            //added @dhanush on 16/12/2026--- check create permission for a new activity, update permission for an existing one
+            Boolean canWrite = sf != null && (existingId == null
+                ? sf.getDescribe().isCreateable() : sf.getDescribe().isUpdateable());
+            
+            if (canWrite && resolved != null) {
                 
-                rec.put(sf, resolved);
+                //added @dhanush on 16/12/2026--- converts the JSON text values to the type the mapped field needs:
+                //Date/Time fields (startTime, endTime) -> text to Datetime, IST to GMT (blank is skipped)
+                //Checkbox fields (isCallback) -> "true" or "1" = true, anything else = false
+                //all other fields -> copied as it is
+                Schema.DisplayType ft = sf.getDescribe().getType();
+                if (resolved instanceof String && ft == Schema.DisplayType.DATETIME) {
+                    if (String.isNotBlank((String) resolved)) rec.put(sf, parseTime((String) resolved));
+                }
+                else if (resolved instanceof String && ft == Schema.DisplayType.BOOLEAN) {
+                    rec.put(sf, 'true'.equalsIgnoreCase((String) resolved) || resolved == '1');
+                }
+                else {
+                    rec.put(sf, resolved);
+                }
                 
             }
             
